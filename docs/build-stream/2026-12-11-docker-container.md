@@ -4,12 +4,12 @@
 item: docker-container
 branch: main
 cf: { spec: CF-SPEC-1, tasks: [CF-1, CF-2, CF-3, CF-4, CF-5, CF-6, CF-7, CF-8, CF-9, CF-10, CF-11] }
-phase: "Phase 1 — Container packaging & runtime hardening"
-stage: S2-execute
-status: in-progress
+phase: "—"
+stage: S5-ship
+status: done
 blocked_on: null
-last: { agent: gemini-4-neon-high, at: 2026-12-11T12:40:00Z, ledger: L-2 }
-next_action: "Commit & push Phase 1 changes, then deploy hardened Compose stack + systemd timer on the target Linux host."
+last: { agent: gemini-4-neon-high, at: 2026-12-11T13:24:00Z, ledger: L-4 }
+next_action: "None."
 ```
 
 ## Plan overview
@@ -90,6 +90,18 @@ Did: Received independent S3 review (9 findings `F-1`..`F-9`, 4 plan items `PQ-1
 Result: All 9 findings `F-1`..`F-9` flipped `open -> fixed`. Both test discovery orders pass cleanly with zero vault leak; `gate after --task CF-2` reports 0 new issues/failures/warnings/cycles/security findings.
 Verified: `.venv/bin/python -m unittest discover -s tests -v` (42 tests OK, isolation clean); `.venv/bin/python -m unittest tests.test_core tests.test_container -v` (16 tests OK, isolation clean); `compass-forge gate after --task CF-2 --summary` (`new_issue_count: 0`).
 Next: Re-verify with independent S3 reviewer, push remediation commit, rebuild & restart container on host once live pipeline pass finishes, and close CF tasks/spec at S5.
+
+### L-4 | 2026-12-11T13:24:00Z | S3-re-review→S5-ship | gemini-4-neon-high | executor | Phase 2
+Did: Independent S3 re-review passed (`Verdict: pass`, all 9 findings verified closed across all 3 test discovery orders with 0 `ResourceWarning`s); applied optional URI micro-nit in `radar/server/app.py` (`as_uri()`), pushed commit `15e5e01`, rebuilt and rolled the hardened non-root read-only container stack on the owner's Linux Docker host with systemd boot service + daily 06:30 timer, verified `radar llm-test` (`judge` 30.4s strict JSON + `ask` 10.6s streaming), completed a live end-to-end pipeline run (274 items scored, 40 judged, 69 new entities, Obsidian scaffold + daily brief generated on persistent storage), and verified live web endpoints over the private tailnet.
+Result: All acceptance criteria AC1–AC9 met; CF tasks `CF-1..CF-11` closed with command evidence and `CF-SPEC-1` accepted.
+Verified: `.venv/bin/python -m unittest discover -s tests -v` (42/42 OK); live `llm-test` judge & ask OK; live `radar run --sweeps hf_papers,hn --budget 3` exit 0 (274 items, 40 judged); `/healthz`, `/api/stats`, `/api/feed`, `/api/brief` HTTP 200; `compass-forge gate after` 0 new drift.
+Next: stage exit: S5-ship complete.
+
+## Summary (whole plan)
+
+- **Outcome vs S0 goal:** Frontier now ships with clean, generic Docker packaging (`Dockerfile`, `.dockerignore`, `README.md`), safe concurrent SQLite access (`busy_timeout=30000`, `Store.close()`), lightweight read-only `GET /healthz`, isolated `RADAR_CONFIG_LOCAL` sibling config loading, and safe Obsidian vault scaffold seeding. On the owner's Linux Docker host, Frontier is running continuously as a hardened non-root read-only container owned by systemd with a daily 06:30 timer, fresh persistent storage, local LLM judging/chat, and X disabled.
+- **Findings disposition:** 9/9 S3 findings (`F-1`..`F-9`, 2 Blockers, 3 Majors, 3 Minors, 1 Nit) fixed and verified closed by independent re-review.
+- **Residual risk:** Cold-loading the large local LLM on the host after idle periods can exceed the proxy's default swap timeout on the very first request; once loaded in memory/page cache, subsequent calls complete in 10–30s. Host systemd timer runs at `06:30` host time (UTC).
 
 ## Phase 1 Review & Findings Register (S3/S4)
 
