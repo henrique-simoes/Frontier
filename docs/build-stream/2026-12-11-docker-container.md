@@ -1,0 +1,79 @@
+# Containerize Frontier for always-on Linux Docker hosts
+
+```yaml
+item: docker-container
+branch: main
+cf: { spec: CF-SPEC-1, tasks: [CF-1, CF-2, CF-3, CF-4, CF-5, CF-6, CF-7, CF-8, CF-9, CF-10, CF-11] }
+phase: "Phase 1 — Container packaging & runtime hardening"
+stage: S2-execute
+status: in-progress
+blocked_on: null
+last: { agent: gemini-4-neon-high, at: 2026-12-11T12:40:00Z, ledger: L-2 }
+next_action: "Commit & push Phase 1 changes, then deploy hardened Compose stack + systemd timer on the target Linux host."
+```
+
+## Plan overview
+
+### Problem
+Frontier was built for local macOS execution (`launchd` + `.venv`), with no container packaging, no `/healthz` endpoint, no SQLite `busy_timeout` for concurrent web + daily pipeline runs, no sibling `seeds.local.yaml`/`taxonomy.local.yaml` resolution when `RADAR_CONFIG_LOCAL` is mounted outside `/app`, and no automatic Obsidian vault scaffold seeding when `paths.vault` points to a fresh persistent volume.
+
+### Outcome (Working Backwards)
+> *Frontier runs continuously on a headless Linux Docker host in a hardened, non-root, read-only container.* The web app listens on the configured bind address backed by systemd, a daily systemd timer runs the full pipeline against the configured LLM endpoint, and all persistent data and the Obsidian vault live cleanly on mounted persistent storage without leaking any personal host/stack config into the public `Frontier` repository.
+
+### Goal / non-goals
+- **Goals:**
+  - Repo (public, generic): `Dockerfile`, `.dockerignore`, `GET /healthz`, SQLite `busy_timeout=30000`, `RADAR_CONFIG_LOCAL` sibling `seeds.local.yaml`/`taxonomy.local.yaml` lookup, fresh vault scaffold seeding (`Home.md`, `Dashboards/`, `Templates/`, `.obsidian/`), unit tests, and Docker docs in `README.md`.
+  - Host (private, outside repo): hardened Docker Compose stack (non-root, read-only rootfs, `cap_drop: [ALL]`, `no-new-privileges`), external persistent storage for fresh DB + vault, systemd boot service + daily 06:30 timer, local LLM configured via `local.yaml`.
+  - Live verification: `radar llm-test` (judge + ask), healthy `/healthz`, and a live `radar run` populating persistent storage.
+- **Non-goals:** Enabling X API keys (off for now), migrating old local SQLite/vault data (fresh start on server), or exposing any public/LAN port outside the private tailnet.
+
+### Appetite
+Standard-level change (container runtime + host deployment + systemd boot/timer services). Classified by Compass Forge as fallback `lite`; elevated to **Standard** because it introduces container packaging, concurrent SQLite access, and a long-lived host service.
+
+### Phased breakdown & acceptance criteria
+- **Phase 1 — Container packaging & runtime hardening (repo):**
+  - `AC1`: `GET /healthz` returns HTTP 200 `{"status": "ok"}`. Verify: `.venv/bin/python -m unittest tests.test_container -v`.
+  - `AC2`: `Store` configures WAL + `busy_timeout >= 30000`. Verify: `.venv/bin/python -m unittest tests.test_container -v`.
+  - `AC3`: When `RADAR_CONFIG_LOCAL` points to a mounted `local.yaml`, sibling `seeds.local.yaml` and `taxonomy.local.yaml` load cleanly without touching `/app`. Verify: `.venv/bin/python -m unittest tests.test_container -v`.
+  - `AC4`: Fresh `paths.vault` directory receives missing scaffold files (`Home.md`, `Dashboards/`, `Templates/`, `.obsidian/`) without overwriting existing files. Verify: `.venv/bin/python -m unittest tests.test_container -v`.
+  - `AC5`: `.dockerignore` excludes `.env`, `config/local.yaml`, `data/`, `.git`, `.venv`, and generated vault items; no personal hosts/IPs/secrets in repo. Verify: `.venv/bin/python -m unittest discover -s tests -v`.
+- **Phase 2 — Linux Docker host deployment, systemd units & live verification:**
+  - `AC6`: Image builds cleanly on host; `docker compose config` validates non-root `1000:1000`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, healthcheck.
+  - `AC7`: Systemd stack service and daily timer are enabled and active; container is `healthy` and reachable on the configured private address.
+  - `AC8`: `radar llm-test --role judge` and `--role ask` succeed against the configured local LLM endpoint.
+  - `AC9`: A live pipeline run completes and populates persistent DB + Obsidian vault.
+
+### Rollback
+- Repo: `git revert` commit on `main`.
+- Host: `sudo systemctl disable --now frontier.service frontier-daily.timer`, remove `/etc/systemd/system/frontier*`, `docker compose down`.
+
+## Decision log
+
+DEC-1 | 2026-12-11 | S0-frame | owner
+Context: Containerizing Frontier for continuous operation on the owner's headless Linux Docker host.
+Decision: Approved Build Stream + Compass Forge; bind web UI to the private tailnet address on port 7777; use the local Qwen4 model via the host's OpenAI-compatible proxy; store fresh persistent data+vault on dedicated storage volume; keep X disabled for now; schedule daily pipeline via systemd timer (06:30).
+Why: Follows the host's hardened stack conventions, keeps personal host config out of the public repo, and exposes the UI over the private tailnet without LAN/public exposure.
+
+DEC-2 | 2026-12-11 | S1-plan | gemini-4-neon-high
+Context: `compass-forge classify` returned `basis: fallback` (`local_fix` / `lite`) because the recipe has no keywords for Docker/systemd deployment.
+Decision: Elevate process level to Standard (full spine, pre/post graph checks, unit tests, independent S3 review).
+Why: Per `compass-forge/SKILL.md` §4, fallback classification is unclassified; container runtime changes, SQLite concurrency, and host systemd deployment warrant Standard rigor.
+
+DEC-3 | 2026-12-11 | S2-execute | gemini-4-neon-high
+Context: `Frontier` is a public GitHub repository; `AGENTS.md` forbids committing personal hostnames, IPs, paths, or model choices.
+Decision: Keep the committed lifecycle file (`2026-12-11-docker-container.md`) and tests strictly generic (no hostnames or private IPs); store host-specific stack configuration and README strictly on the target host outside git.
+Why: Preserves public-repository hygiene while maintaining full Build Stream traceability.
+
+## Ledger
+
+### L-1 | 2026-12-11T12:37:00Z | S0-frame→S1-plan | gemini-4-neon-high | planner | Phase 1
+Did: Gated Compass Forge binary (`0.2.0`, Rust), refreshed repo index (39 files, 0 blocking), ran pre-edit impact/test-impact/why on `radar/{config,store,vault,server/app}.py`, created `CF-SPEC-1`, generated constitution, clarified, planned, generated tasks `CF-1..CF-11`, calibrated unit test command (37/37 pass), recorded baseline `gate before --task CF-2`.
+Result: Ready for Phase 1 implementation.
+Verified: `compass-forge calibrate verify-command --command ".venv/bin/python -m unittest discover -s tests -v"` → returncode 0 (37 tests OK).
+Next: Implement Phase 1 container packaging, runtime hardening, tests, and Docker README section.
+
+### L-2 | 2026-12-11T12:40:00Z | S2-execute | gemini-4-neon-high | executor | Phase 1
+Did: Added `Dockerfile`, `.dockerignore`, `GET /healthz` in `radar/server/app.py`, SQLite `timeout=30.0` + `PRAGMA busy_timeout=30000` in `radar/store.py`, `RADAR_CONFIG_LOCAL` sibling `seeds.local.yaml`/`taxonomy.local.yaml` resolution in `radar/config.py`, non-overwriting Obsidian vault scaffold seeding in `radar/vault.py`, Docker usage docs in `README.md`, and 5 new tests in `tests/test_container.py`. Kept all committed files free of personal hostnames/IPs (DEC-3).
+Result: 42/42 unit tests pass; CF index refreshed (0 blocking/unindexed); `gate after --task CF-2` shows 0 new failures, 0 new warnings, 0 cycles, 0 security findings.
+Verified: `.venv/bin/python -m unittest discover -s tests -v` → Ran 42 tests OK; `compass-forge gate after --task CF-2 --summary` → `new_issue_count: 0`.
+Next: Commit and push Phase 1 to `origin/main`, then execute Phase 2 deployment on the target Linux Docker host.

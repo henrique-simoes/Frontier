@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -12,7 +13,7 @@ from urllib.parse import quote
 import yaml
 
 from .calibrate import LABEL_VALUE
-from .config import config
+from .config import ROOT, config
 from .novelty import FEATURES
 from .store import Store
 from .util import iso, note_title, now
@@ -32,11 +33,37 @@ def obsidian_uri(rel_path: str) -> str:
     return f"obsidian://open?vault={quote(config().vault_name)}&file={quote(rel_path.removesuffix('.md'))}"
 
 
+SCAFFOLD_PATHS = ("Home.md", "Dashboards", "Templates", ".obsidian")
+
+
 class Vault:
     def __init__(self, store: Store) -> None:
         self.store = store
         self.root: Path = config().path("vault")
         self.root.mkdir(parents=True, exist_ok=True)
+        self._seed_scaffold()
+
+    def _seed_scaffold(self) -> None:
+        """Copy missing static Obsidian scaffold files into an external vault without overwriting user edits."""
+        src_root = ROOT / "vault"
+        if not src_root.exists() or self.root.resolve() == src_root.resolve():
+            return
+        for entry in SCAFFOLD_PATHS:
+            src = src_root / entry
+            if not src.exists():
+                continue
+            if src.is_file():
+                dst = self.root / entry
+                if not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, dst)
+            elif src.is_dir():
+                for f in src.rglob("*"):
+                    if f.is_file() and f.name != ".DS_Store":
+                        dst = self.root / f.relative_to(src_root)
+                        if not dst.exists():
+                            dst.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copyfile(f, dst)
 
     # ------------------------------------------------------------ io helpers
     def _read(self, path: Path) -> tuple[dict, str]:

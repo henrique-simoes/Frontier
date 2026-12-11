@@ -46,6 +46,12 @@ def _card(it: dict, s: Store) -> dict:
     }
 
 
+@app.get("/healthz")
+def healthz():
+    S().db.execute("SELECT 1").fetchone()
+    return {"status": "ok"}
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")

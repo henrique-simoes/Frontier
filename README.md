@@ -44,6 +44,18 @@ Open `vault/` as a vault in Obsidian. Start at `Home.md`.
 For the agentic layer as well, schedule the `radar-daily` skill in your agent harness (e.g. a Claude Code scheduled task). It runs the pipeline,
 reads the top items' primary sources, hunts the web for what APIs miss, and grows the watchlist.
 
+**Run it in Docker** (Linux servers / always-on):
+```bash
+docker build -t frontier:local .
+docker run -d --name frontier --read-only --tmpfs /tmp \
+  -p 127.0.0.1:7777:7777 \
+  -e RADAR_CONFIG_LOCAL=/config/local.yaml \
+  -v /path/to/config:/config:ro \
+  -v /path/to/data:/data \
+  frontier:local
+```
+Point `paths.db`, `paths.vault`, and `paths.cache` under `/data` in your mounted `local.yaml` (and `notify.macos: false`). Health check: `GET /healthz`. Run the daily pipeline on a schedule (e.g. a `systemd` timer or cron) with `docker run --rm ... frontier:local run`.
+
 ## Using it
 
 | Where | What |

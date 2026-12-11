@@ -42,6 +42,15 @@ def local_config_path() -> Path:
     return Path(os.environ.get("RADAR_CONFIG_LOCAL", ROOT / "config" / "local.yaml"))
 
 
+def _local_sibling(name: str) -> Optional[Path]:
+    """Resolve optional *.local.yaml beside RADAR_CONFIG_LOCAL when set, else under ROOT/config."""
+    if os.environ.get("RADAR_CONFIG_LOCAL"):
+        cand = local_config_path().parent / name
+        if cand.exists():
+            return cand
+    return None
+
+
 def load_dotenv(path: Optional[Path] = None) -> int:
     """Load KEY=VALUE lines from .env into os.environ without overriding anything already set.
     Returns how many variables were added."""
@@ -72,8 +81,8 @@ class Config:
 
     def __init__(self) -> None:
         self.data = deep_merge(_load("radar.yaml"), _load("local.yaml", local_config_path()))
-        self.seeds = merge_seeds(_load("seeds.yaml"), _load("seeds.local.yaml"))
-        self.taxonomy = deep_merge(_load("taxonomy.yaml"), _load("taxonomy.local.yaml"))
+        self.seeds = merge_seeds(_load("seeds.yaml"), _load("seeds.local.yaml", _local_sibling("seeds.local.yaml")))
+        self.taxonomy = deep_merge(_load("taxonomy.yaml"), _load("taxonomy.local.yaml", _local_sibling("taxonomy.local.yaml")))
 
     def get(self, dotted: str, default: Any = None) -> Any:
         node: Any = self.data
