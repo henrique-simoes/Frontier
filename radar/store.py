@@ -87,6 +87,15 @@ class Store:
         self.db.executescript(SCHEMA)
         self.run_id: Optional[str] = None
 
+    def close(self) -> None:
+        self.db.close()
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
     # ---------- generic ----------
     def q(self, sql: str, args: Iterable[Any] = ()) -> list[dict]:
         return [_row(r) for r in self.db.execute(sql, tuple(args)).fetchall()]

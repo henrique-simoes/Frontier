@@ -51,7 +51,7 @@ Standard-level change (container runtime + host deployment + systemd boot/timer 
 
 DEC-1 | 2026-12-11 | S0-frame | owner
 Context: Containerizing Frontier for continuous operation on the owner's headless Linux Docker host.
-Decision: Approved Build Stream + Compass Forge; bind web UI to the private tailnet address on port 7777; use the local Qwen4 model via the host's OpenAI-compatible proxy; store fresh persistent data+vault on dedicated storage volume; keep X disabled for now; schedule daily pipeline via systemd timer (06:30).
+Decision: Approved Build Stream + Compass Forge; bind web UI to the private tailnet address on port 7777; use the configured local OpenAI-compatible LLM endpoint; store fresh persistent data+vault on dedicated storage volume; keep X disabled for now; schedule daily pipeline via systemd timer (06:30).
 Why: Follows the host's hardened stack conventions, keeps personal host config out of the public repo, and exposes the UI over the private tailnet without LAN/public exposure.
 
 DEC-2 | 2026-12-11 | S1-plan | gemini-4-neon-high
@@ -77,3 +77,30 @@ Did: Added `Dockerfile`, `.dockerignore`, `GET /healthz` in `radar/server/app.py
 Result: 42/42 unit tests pass; CF index refreshed (0 blocking/unindexed); `gate after --task CF-2` shows 0 new failures, 0 new warnings, 0 cycles, 0 security findings.
 Verified: `.venv/bin/python -m unittest discover -s tests -v` → Ran 42 tests OK; `compass-forge gate after --task CF-2 --summary` → `new_issue_count: 0`.
 Next: Commit and push Phase 1 to `origin/main`, then execute Phase 2 deployment on the target Linux Docker host.
+
+### L-3 | 2026-12-11T13:04:00Z | S3-review→S4-remediate | gemini-4-neon-high | remediator | Phase 1
+Did: Received independent S3 review (9 findings `F-1`..`F-9`, 4 plan items `PQ-1`..`PQ-4`) and remediated all 9 findings:
+- `F-1`: Changed `Dockerfile` default `CMD` to `["serve", "--host", "0.0.0.0"]` for Docker bridge port publishing and documented host-network override in `README.md`.
+- `F-2`: Made `radar/config.py` resolve `root()` dynamically (refreshing `ROOT` on `reload()`), removed module-top-level `radar` imports in `tests/test_container.py`, used `REPO_ROOT`, and deleted the leaked `vault/Items/2026-10/Vault roundtrip paper.md`.
+- `F-3`: Added `Store.close()` / context manager in `radar/store.py` and switched `GET /healthz` in `radar/server/app.py` to a short-timeout read-only `sqlite3.connect` closed in `finally` when the DB exists (zero DDL/WAL lock contention per probe).
+- `F-4` & `F-7`: Tightened `.dockerignore` (`**/.DS_Store`, `**/*.pyc`, `*.local.yaml`, `recipes/`, `.claude/`, `vault/.obsidian/*` with 4-file allowlist), restricted `Dockerfile` and `radar/vault.py` to the 4 static `.obsidian/*.json` files, and guarded against dangling symlinks (`not dst.is_symlink()`).
+- `F-5`: Changed `_local_sibling()` in `radar/config.py` to always resolve beside `RADAR_CONFIG_LOCAL` when set (never leaking host `ROOT/config/*.local.yaml`).
+- `F-6`: Generalized `DEC-1` in this lifecycle file to remove the personal model name.
+- `F-8` & `F-9`: Expanded `tests/test_container.py` (negative isolation, symlink guard, `.obsidian` allowlist, `.dockerignore` completeness, `Store.close()`) and tightened `Dockerfile` (`groupadd -g 1000`, dropped unused `COPY pyproject.toml`).
+Result: All 9 findings `F-1`..`F-9` flipped `open -> fixed`. Both test discovery orders pass cleanly with zero vault leak; `gate after --task CF-2` reports 0 new issues/failures/warnings/cycles/security findings.
+Verified: `.venv/bin/python -m unittest discover -s tests -v` (42 tests OK, isolation clean); `.venv/bin/python -m unittest tests.test_core tests.test_container -v` (16 tests OK, isolation clean); `compass-forge gate after --task CF-2 --summary` (`new_issue_count: 0`).
+Next: Re-verify with independent S3 reviewer, push remediation commit, rebuild & restart container on host once live pipeline pass finishes, and close CF tasks/spec at S5.
+
+## Phase 1 Review & Findings Register (S3/S4)
+
+| ID | Sev | Dim | Where | Finding | CF task | Status |
+|----|-----|-----|-------|---------|---------|--------|
+| F-1 | Blocker | Correctness/Docs | `Dockerfile:28`, `README.md:47-57` | Container defaulted to `127.0.0.1`, unreachable over Docker bridge `-p` | CF-2 | fixed (L-3) |
+| F-2 | Blocker | Tests/Isolation | `tests/test_container.py`, `radar/config.py:9` | Import-order leak broke `test_core.py` `RADAR_ROOT` isolation and wrote to real vault | CF-2 | fixed (L-3) |
+| F-3 | Major | Bugs/SQLite | `radar/server/app.py:49-52`, `radar/store.py` | `/healthz` leaked unclosed connections and ran WAL + full DDL on every probe | CF-2 | fixed (L-3) |
+| F-4 | Major | Security/Hygiene | `.dockerignore`, `Dockerfile`, `radar/vault.py` | Personal `.obsidian/*` and nested `.DS_Store` not excluded from image/scaffold | CF-2 | fixed (L-3) |
+| F-5 | Major | Bugs/Config | `radar/config.py:45-51` | Missing sibling `*.local.yaml` silently fell back to host `ROOT/config/*.local.yaml` | CF-2 | fixed (L-3) |
+| F-6 | Minor | Public Hygiene | `docs/build-stream/2026-12-11-docker-container.md:54` | `DEC-1` named a personal model choice in a public repo doc | CF-2 | fixed (L-3) |
+| F-7 | Minor | Bugs/Edge Cases | `radar/vault.py:57,64` | Scaffold copy did not guard against dangling symlinks | CF-2 | fixed (L-3) |
+| F-8 | Minor | Tests | `tests/test_container.py` | Missing negative isolation, symlink, allowlist, and `.dockerignore` assertions | CF-3 | fixed (L-3) |
+| F-9 | Nit | Dockerfile | `Dockerfile:13,21-28` | Unused `COPY pyproject.toml` and implicit GID 1000 | CF-2 | fixed (L-3) |

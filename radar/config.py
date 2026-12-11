@@ -6,11 +6,15 @@ from typing import Any, Optional
 
 import yaml
 
-ROOT = Path(os.environ.get("RADAR_ROOT", Path(__file__).resolve().parent.parent))
+def root() -> Path:
+    return Path(os.environ.get("RADAR_ROOT", Path(__file__).resolve().parent.parent))
+
+
+ROOT = root()
 
 
 def _load(name: str, path: Optional[Path] = None) -> dict:
-    path = path or ROOT / "config" / name
+    path = path or root() / "config" / name
     if not path.exists():
         return {}
     with open(path, encoding="utf-8") as f:
@@ -39,22 +43,20 @@ def merge_seeds(base: dict, extra: dict) -> dict:
 
 
 def local_config_path() -> Path:
-    return Path(os.environ.get("RADAR_CONFIG_LOCAL", ROOT / "config" / "local.yaml"))
+    return Path(os.environ.get("RADAR_CONFIG_LOCAL", root() / "config" / "local.yaml"))
 
 
 def _local_sibling(name: str) -> Optional[Path]:
-    """Resolve optional *.local.yaml beside RADAR_CONFIG_LOCAL when set, else under ROOT/config."""
+    """Resolve optional *.local.yaml beside RADAR_CONFIG_LOCAL when set, else under root()/config."""
     if os.environ.get("RADAR_CONFIG_LOCAL"):
-        cand = local_config_path().parent / name
-        if cand.exists():
-            return cand
+        return local_config_path().parent / name
     return None
 
 
 def load_dotenv(path: Optional[Path] = None) -> int:
     """Load KEY=VALUE lines from .env into os.environ without overriding anything already set.
     Returns how many variables were added."""
-    path = path or ROOT / ".env"
+    path = path or root() / ".env"
     if not path.exists():
         return 0
     added = 0
@@ -94,7 +96,7 @@ class Config:
 
     def path(self, key: str) -> Path:
         p = Path(self.get(f"paths.{key}"))
-        return p if p.is_absolute() else ROOT / p
+        return p if p.is_absolute() else root() / p
 
     @property
     def vault_name(self) -> str:
@@ -105,14 +107,16 @@ _cfg: Config | None = None
 
 
 def config() -> Config:
-    global _cfg
+    global _cfg, ROOT
     if _cfg is None:
+        ROOT = root()
         _cfg = Config()
     return _cfg
 
 
 def reload() -> Config:
     """Re-read config after `radar setup` writes local.yaml."""
-    global _cfg
+    global _cfg, ROOT
+    ROOT = root()
     _cfg = Config()
     return _cfg

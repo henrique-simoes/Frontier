@@ -54,7 +54,7 @@ docker run -d --name frontier --read-only --tmpfs /tmp \
   -v /path/to/data:/data \
   frontier:local
 ```
-Point `paths.db`, `paths.vault`, and `paths.cache` under `/data` in your mounted `local.yaml` (and `notify.macos: false`). Health check: `GET /healthz`. Run the daily pipeline on a schedule (e.g. a `systemd` timer or cron) with `docker run --rm ... frontier:local run`.
+Point `paths.db`, `paths.vault`, and `paths.cache` under `/data` in your mounted `local.yaml` (and `notify.macos: false`). The image defaults to `serve --host 0.0.0.0` for bridge port publishing; for host-networked deployments, override the command to `serve` and set `server.host` in `local.yaml`. Health check: `GET /healthz`. Run the daily pipeline on a schedule (e.g. a `systemd` timer or cron) with `docker run --rm ... frontier:local run`.
 
 ## Using it
 

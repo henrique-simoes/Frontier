@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from pathlib import Path
 from typing import Optional
@@ -48,7 +49,16 @@ def _card(it: dict, s: Store) -> dict:
 
 @app.get("/healthz")
 def healthz():
-    S().db.execute("SELECT 1").fetchone()
+    db_path = config().path("db")
+    if db_path.exists():
+        conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=2.0)
+        try:
+            conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
+    else:
+        with S() as s:
+            s.db.execute("SELECT 1").fetchone()
     return {"status": "ok"}
 
 
